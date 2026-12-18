@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: pub-payment-reconciliation
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/tabs}
+    username: ${DB_USER:reconciliation_reader}
+    password: ${DB_PASSWORD:reader-local-dev}
+    hikari:
+      maximum-pool-size: 4
+
+reconciliation:
+  # A payment still in progress after this long is reported.
+  grace-minutes: 15
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

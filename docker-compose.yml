@@ -1,0 +1,55 @@
+# Demo:  docker compose up -d --build
+# Tests: docker compose run --rm tests
+
+x-postgres: &postgres
+  image: postgres:17.12-bookworm
+  environment:
+    POSTGRES_DB: tabs
+    POSTGRES_USER: pub
+    POSTGRES_PASSWORD: pub-local-dev
+  healthcheck:
+    # -h: during first start PostgreSQL runs the scripts on a socket only, so TCP means "finished".
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "pub", "-d", "tabs"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+
+services:
+  postgres:
+    <<: *postgres
+    volumes: ["./db:/docker-entrypoint-initdb.d:ro"]
+
+  reconciliation:
+    build: .
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/tabs
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["127.0.0.1:8110:8080"]
+
+  # A second, empty database, because the tests clear the tables.
+  test-postgres:
+    <<: *postgres
+    profiles: [test]
+    tmpfs: ["/var/lib/postgresql/data"]
+    volumes:
+      - ./db/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./db/02_reader_role.sql:/docker-entrypoint-initdb.d/02_reader_role.sql:ro
+
+  tests:
+    profiles: [test]
+    image: maven:3.9-eclipse-temurin-21
+    working_dir: /app
+    command: ["mvn", "-B", "test"]
+    environment:
+      TEST_DB_URL: jdbc:postgresql://test-postgres:5432/tabs
+      TEST_DB_USER: pub
+      TEST_DB_PASSWORD: pub-local-dev
+    depends_on:
+      test-postgres: { condition: service_healthy }
+    volumes:
+      - .:/app
+      - maven-cache:/root/.m2
+
+volumes:
+  maven-cache:
